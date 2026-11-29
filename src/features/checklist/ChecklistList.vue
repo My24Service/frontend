@@ -26,7 +26,7 @@
     >
       <template #add>
         <router-link
-          :to="{name: 'settings-checklist-add'}"
+          :to="addRoute"
           class="btn"
         >
           {{$trans('Add checklist')}}
@@ -47,6 +47,21 @@ import { ServerTable, createActionColumn, createAppColumnHelper, useServerTable,
  */
 type ChecklistRow = ListRow<Api.PaginatedChecklistList>
 
+/**
+ * Where the screens are mounted: under /settings for a tenant with branches,
+ * under /customers for one without. The links stay in that section.
+ */
+const props = withDefaults(defineProps<{
+  section?: 'settings' | 'customers'
+}>(), {
+  section: 'settings',
+})
+
+const addRoute = computed(() =>
+  props.section === 'customers' ? toRoute('customers-checklist-add') : toRoute('settings-checklist-add'))
+const editRouteName = computed(() =>
+  props.section === 'customers' ? 'customers-checklist-edit' : 'settings-checklist-edit')
+
 // The screen's handle on the table: the icon column calls the delete modal
 // through it, before this ref is populated. Typed structurally because
 // ServerTable is generic over the row type.
@@ -63,7 +78,7 @@ const columns = columnHelper.columns([
     // its finished records still point at it.
     cell: ({row}) => h('span', [
       h(RouterLink, {
-        to: {name: 'settings-checklist-edit', params: {pk: row.original.id}},
+        to: toRoute(editRouteName.value, {pk: row.original.id}),
       }, () => row.original.name),
       row.original.archived
         ? h('span', {class: 'badge text-bg-secondary ms-2 archived'}, $trans('Archived'))
@@ -72,7 +87,7 @@ const columns = columnHelper.columns([
   }),
   // Wide enough for both icons side by side: at 10% they wrap below ~1600px.
   createActionColumn(columnHelper, {
-    editRoute: 'settings-checklist-edit',
+    editRoute: editRouteName.value,
     onDelete: (id) => tableRef.value?.showDeleteModal(id),
     width: '15%',
   }),

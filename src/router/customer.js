@@ -11,6 +11,8 @@ import SubNav from '../components/SubNav.vue'
 import {AUTH_LEVELS, EQUIPMENT_TYPES} from "@/constants";
 
 // Route screens, split per chunk: the router holds a loader, not the module.
+const ChecklistForm = () => import('@/features/checklist/ChecklistForm.vue')
+const ChecklistList = () => import('@/features/checklist/ChecklistList.vue')
 const CustomerForm = () => import('@/features/customer/customer/CustomerForm.vue')
 const CustomerList = () => import('@/features/customer/customer/CustomerList.vue')
 const CustomerView = () => import('@/features/customer/customer/CustomerView.vue')
@@ -86,6 +88,47 @@ export default [
       },
       props: {
         'app-content': route => ({...route.params}),
+        'app-subnav': { section: 'customers' }
+      },
+    },
+    // The checklist screens, mounted a second time (see router/settings.js):
+    // a tenant without branches has no settings sidebar, so it reaches them
+    // here, next to its equipment.
+    {
+      name: 'customers-checklists',
+      path: '/customers/checklists',
+      meta: { authLevelNeeded: [AUTH_LEVELS.PLANNING] },
+      components: {
+        'app-content': ChecklistList,
+        'app-subnav': SubNav
+      },
+      props: {
+        'app-content': { section: 'customers' },
+        'app-subnav': { section: 'customers' }
+      },
+    },
+    {
+      name: 'customers-checklist-edit',
+      path: '/customers/checklists/form/:pk',
+      meta: { authLevelNeeded: [AUTH_LEVELS.PLANNING] },
+      components: {
+        'app-content': ChecklistForm,
+        'app-subnav': SubNav
+      },
+      props: {
+        'app-content': route => ({pk: route.params.pk}),
+        'app-subnav': { section: 'customers' }
+      },
+    },
+    {
+      name: 'customers-checklist-add',
+      path: '/customers/checklists/form',
+      meta: { authLevelNeeded: [AUTH_LEVELS.PLANNING] },
+      components: {
+        'app-content': ChecklistForm,
+        'app-subnav': SubNav
+      },
+      props: {
         'app-subnav': { section: 'customers' }
       },
     },

@@ -293,6 +293,13 @@ export const SUBNAV_SECTIONS: Record<string, SubNavItem[]> = {
       show: (ctx) => ctx.hasAccessToModule('customers', 'equipment') && !ctx.isCustomer,
     },
     {
+      // A tenant with branches has these in its settings sidebar instead.
+      label: 'Checklists',
+      to: { name: 'customers-checklists' },
+      active: ['customers-checklists', 'customers-checklist-add', 'customers-checklist-edit'],
+      show: (ctx) => ctx.hasAccessToModule('checklist') && !ctx.hasBranches && PLANNING_OR_ADMIN(ctx),
+    },
+    {
       label: 'Locations',
       to: { name: 'customers-location-list' },
       active: locationRoutes('customers-location'),

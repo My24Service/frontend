@@ -766,6 +766,27 @@ declare module 'vue-router/auto-routes' {
       Record<never, never>,
       | never
     >,
+    'customers-checklists': RouteRecordInfo<
+      'customers-checklists',
+      '/customers/checklists',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
+    'customers-checklist-add': RouteRecordInfo<
+      'customers-checklist-add',
+      '/customers/checklists/form',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
+    'customers-checklist-edit': RouteRecordInfo<
+      'customers-checklist-edit',
+      '/customers/checklists/form/:pk',
+      { pk: ParamValue<true> },
+      { pk: ParamValue<false> },
+      | never
+    >,
     'customer-list': RouteRecordInfo<
       'customer-list',
       '/customers/customers',
@@ -2738,6 +2759,26 @@ declare module 'vue-router/auto-routes' {
       pathParamNames:
         | never
     }
+    'src/features/checklist/ChecklistList.vue': {
+      routes:
+        | 'customers-checklists'
+        | 'settings-checklists'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'src/features/checklist/ChecklistForm.vue': {
+      routes:
+        | 'customers-checklist-add'
+        | 'customers-checklist-edit'
+        | 'settings-checklist-add'
+        | 'settings-checklist-edit'
+      views:
+        | never
+      pathParamNames:
+        | 'pk'
+    }
     'src/features/customer/customer/CustomerList.vue': {
       routes:
         | 'customer-list'
@@ -3430,23 +3471,6 @@ declare module 'vue-router/auto-routes' {
         | never
       pathParamNames:
         | never
-    }
-    'src/features/checklist/ChecklistList.vue': {
-      routes:
-        | 'settings-checklists'
-      views:
-        | never
-      pathParamNames:
-        | never
-    }
-    'src/features/checklist/ChecklistForm.vue': {
-      routes:
-        | 'settings-checklist-add'
-        | 'settings-checklist-edit'
-      views:
-        | never
-      pathParamNames:
-        | 'pk'
     }
     'src/views/webshop/WebshopIframe.vue': {
       routes:

@@ -73,6 +73,19 @@ describe('ChecklistList', () => {
     expect(name.attributes('href')).toBe('/settings/checklists/form/4')
   })
 
+  // A tenant without branches reaches the screens under /customers; the links
+  // must keep it there, or the settings sidebar it never has takes over.
+  test('under /customers, the add and edit links stay under /customers', async () => {
+    const wrapper = await mountListView(ChecklistList, {deep: true, routes: checklistRoutes, props: {section: 'customers'}})
+    await settle()
+
+    expect(wrapper.get('a.btn').attributes('href')).toBe('/customers/checklists/form')
+    const row = wrapper.findAll('tbody tr')[1]
+    expect(row.get('td a').attributes('href')).toBe('/customers/checklists/form/4')
+    const hrefs = row.findAll('a').map((link) => link.attributes('href'))
+    expect(hrefs.filter((href) => href?.startsWith('/settings'))).toEqual([])
+  })
+
   test('tells the user when the list cannot be loaded', async () => {
     api.get('/api/checklist/checklist/', serverError)
 
