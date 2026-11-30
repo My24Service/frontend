@@ -35,8 +35,9 @@ beforeEach(() => {
   api.get('/api/checklist/checklist-question/', QUESTIONS)
   api.post('/api/checklist/checklist-question/', ({ body }) =>
     question(nextQuestionId++, body.checklist, body.question))
+  // A PATCH that moves a question carries only its sequence.
   api.patch('/api/checklist/checklist-question/{id}/', ({ params, body }) =>
-    question(Number(params.id), 3, body.question))
+    question(Number(params.id), 3, body.question ?? 'Unchanged'))
   api.delete('/api/checklist/checklist-question/{id}/', noContent)
 })
 
@@ -539,5 +540,189 @@ describe('ChecklistForm, cancelling', () => {
 
     expect(routerGo()).toHaveBeenCalledWith(-1)
     expect(sent('post')).toEqual([])
+  })
+})
+
+describe('ChecklistForm, the order of the questions', () => {
+  function sequenced(...sequences) {
+    return paginated(sequences.map((sequence, index) =>
+      fixtureFor(vChecklistQuestion, {id: 11 + index, checklist: 3, question: `Question ${index + 1}`, sequence})))
+  }
+
+  function handles(wrapper) {
+    return wrapper.findAll('.move-question')
+  }
+
+  function questionPatches() {
+    return sent('patch')
+      .filter(({ path }) => path.startsWith('/api/checklist/checklist-question/'))
+      .map(({ path, body }) => ({path, body}))
+  }
+
+  test('the arrow keys on a handle move its question, and the handle keeps the focus', async () => {
+    api.get('/api/checklist/checklist-question/', sequenced(0, 0, 0))
+    const wrapper = await mountChecklistForm({pk: 3})
+    document.body.appendChild(wrapper.element)
+
+    await handles(wrapper)[0].trigger('keydown', {key: 'ArrowDown'})
+    await wrapper.vm.$nextTick()
+    expect(questionTexts(wrapper)).toEqual(['Question 2', 'Question 1', 'Question 3'])
+    expect(document.activeElement).toBe(handles(wrapper)[1].element)
+
+    await handles(wrapper)[1].trigger('keydown', {key: 'ArrowUp'})
+    await handles(wrapper)[0].trigger('keydown', {key: 'ArrowUp'})
+    expect(questionTexts(wrapper)).toEqual(['Question 1', 'Question 2', 'Question 3'])
+    wrapper.element.remove()
+  })
+
+  test('a question dragged by its handle moves as it passes the others', async () => {
+    api.get('/api/checklist/checklist-question/', sequenced(0, 0, 0))
+    const wrapper = await mountChecklistForm({pk: 3})
+    const items = () => wrapper.findAll('.checklist-question-item')
+
+    expect(items()[0].attributes('draggable')).toBe('false')
+    await handles(wrapper)[0].trigger('mousedown')
+    expect(items()[0].attributes('draggable')).toBe('true')
+    await items()[0].trigger('dragstart', {dataTransfer: {setData() {}}})
+    await items()[1].trigger('dragover')
+    await items()[2].trigger('dragover')
+    await items()[2].trigger('drop')
+    await items()[2].trigger('dragend')
+
+    expect(questionTexts(wrapper)).toEqual(['Question 2', 'Question 3', 'Question 1'])
+    expect(items()[2].attributes('draggable')).toBe('false')
+  })
+
+  // Escape, or letting go outside the questions, ends the drag without a drop.
+  test('a drag that ends without a drop puts the questions back, and saves no order', async () => {
+    api.get('/api/checklist/checklist-question/', sequenced(0, 1, 2))
+    const wrapper = await mountChecklistForm({pk: 3})
+    const items = () => wrapper.findAll('.checklist-question-item')
+
+    await handles(wrapper)[0].trigger('mousedown')
+    await items()[0].trigger('dragstart', {dataTransfer: {setData() {}}})
+    await items()[1].trigger('dragover')
+    await items()[2].trigger('dragover')
+    expect(questionTexts(wrapper)).toEqual(['Question 2', 'Question 3', 'Question 1'])
+    await items()[2].trigger('dragend')
+
+    expect(questionTexts(wrapper)).toEqual(['Question 1', 'Question 2', 'Question 3'])
+    await submit(wrapper)
+    expect(questionPatches()).toEqual([])
+  })
+
+  test('a cancelled drag keeps an earlier move', async () => {
+    api.get('/api/checklist/checklist-question/', sequenced(0, 1, 2))
+    const wrapper = await mountChecklistForm({pk: 3})
+    const items = () => wrapper.findAll('.checklist-question-item')
+
+    await handles(wrapper)[0].trigger('keydown', {key: 'ArrowDown'})
+    await handles(wrapper)[2].trigger('mousedown')
+    await items()[2].trigger('dragstart', {dataTransfer: {setData() {}}})
+    await items()[0].trigger('dragover')
+    await items()[0].trigger('dragend')
+
+    expect(questionTexts(wrapper)).toEqual(['Question 2', 'Question 1', 'Question 3'])
+    await submit(wrapper)
+    expect(questionPatches()).toEqual([
+      {path: '/api/checklist/checklist-question/12/', body: {sequence: 0}},
+      {path: '/api/checklist/checklist-question/11/', body: {sequence: 1}},
+    ])
+  })
+
+  test('a drop between two questions counts as a drop', async () => {
+    api.get('/api/checklist/checklist-question/', sequenced(0, 1, 2))
+    const wrapper = await mountChecklistForm({pk: 3})
+    const items = () => wrapper.findAll('.checklist-question-item')
+
+    await handles(wrapper)[0].trigger('mousedown')
+    await items()[0].trigger('dragstart', {dataTransfer: {setData() {}}})
+    await items()[1].trigger('dragover')
+    await wrapper.get('.checklist-questions').trigger('drop')
+    await items()[1].trigger('dragend')
+
+    expect(questionTexts(wrapper)).toEqual(['Question 2', 'Question 1', 'Question 3'])
+  })
+
+  test('after a move, saves the order as sequence 0, 1, 2, and sends only the ones that changed', async () => {
+    api.get('/api/checklist/checklist-question/', sequenced(0, 1, 2))
+    const wrapper = await mountChecklistForm({pk: 3})
+
+    await handles(wrapper)[2].trigger('keydown', {key: 'ArrowUp'})
+    await submit(wrapper)
+
+    expect(questionPatches()).toEqual([
+      {path: '/api/checklist/checklist-question/13/', body: {sequence: 1}},
+      {path: '/api/checklist/checklist-question/12/', body: {sequence: 2}},
+    ])
+  })
+
+  test('numbers a checklist from before the order existed on its first move', async () => {
+    api.get('/api/checklist/checklist-question/', sequenced(0, 0, 0))
+    const wrapper = await mountChecklistForm({pk: 3})
+
+    await handles(wrapper)[0].trigger('keydown', {key: 'ArrowDown'})
+    await submit(wrapper)
+
+    expect(questionPatches()).toEqual([
+      {path: '/api/checklist/checklist-question/11/', body: {sequence: 1}},
+      {path: '/api/checklist/checklist-question/13/', body: {sequence: 2}},
+    ])
+  })
+
+  test('a new question moved to the top is created there, and the others follow it', async () => {
+    api.get('/api/checklist/checklist-question/', sequenced(0, 1))
+    const wrapper = await mountChecklistForm({pk: 3})
+
+    await addQuestion(wrapper, 'First of all')
+    await handles(wrapper)[2].trigger('keydown', {key: 'ArrowUp'})
+    await handles(wrapper)[1].trigger('keydown', {key: 'ArrowUp'})
+    expect(questionTexts(wrapper)).toEqual(['First of all', 'Question 1', 'Question 2'])
+    await submit(wrapper)
+
+    expect(sent('post').map(({ body }) => body)).toEqual([{checklist: 3, question: 'First of all'}])
+    expect(questionPatches()).toEqual([
+      {path: '/api/checklist/checklist-question/11/', body: {sequence: 1}},
+      {path: '/api/checklist/checklist-question/12/', body: {sequence: 2}},
+    ])
+  })
+
+  test('without a move, a new question gets the last sequence and the others are left alone', async () => {
+    api.get('/api/checklist/checklist-question/', sequenced(4, 7))
+    const wrapper = await mountChecklistForm({pk: 3})
+
+    await addQuestion(wrapper, 'Are the lights on?')
+    await submit(wrapper)
+
+    expect(sent('post').map(({ body }) => body)).toEqual([{checklist: 3, question: 'Are the lights on?', sequence: 7}])
+    expect(questionPatches()).toEqual([])
+  })
+
+  test('new questions on a new checklist are created in the order shown', async () => {
+    const wrapper = await mountChecklistForm()
+
+    await type(wrapper, '#checklist_name', 'Delivery')
+    await addQuestion(wrapper, 'Second')
+    await addQuestion(wrapper, 'First')
+    await handles(wrapper)[1].trigger('keydown', {key: 'ArrowUp'})
+    await submit(wrapper)
+
+    expect(sent('post').filter(({ path }) => path.endsWith('checklist-question/')).map(({ body }) => body)).toEqual([
+      {checklist: 3, question: 'First'},
+      {checklist: 3, question: 'Second', sequence: 1},
+    ])
+  })
+
+  test('what was typed in a question moves with it', async () => {
+    const wrapper = await mountChecklistForm()
+
+    await addQuestion(wrapper, 'Top')
+    await addQuestion(wrapper, 'Bottom')
+    await type(wrapper, '#checklist_question_part-1', 'Door')
+    await handles(wrapper)[1].trigger('keydown', {key: 'ArrowUp'})
+
+    expect(questionTexts(wrapper)).toEqual(['Bottom', 'Top'])
+    expect(wrapper.get('#checklist_question_part-0').element.value).toBe('Door')
+    expect(wrapper.get('#checklist_question_part-1').element.value).toBe('')
   })
 })

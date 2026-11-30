@@ -56,6 +56,15 @@ export interface ModuleAccessConfig {
   parts?: Record<string, string[]>
 }
 
+/**
+ * Route parts that are another module's screens: path module -> part -> the
+ * module the contract must have. The checklist screens sit under /customers
+ * for a tenant without branches (router/customer.js), next to its equipment.
+ */
+const BORROWED_PARTS: Record<string, Record<string, string>> = {
+  customers: { checklists: 'checklist' },
+}
+
 class My24 {
   axios = client
   getInitialData(): Promise<My24InitialData> {
@@ -206,6 +215,13 @@ class My24 {
         if (debug) console.debug('allowed because member or staff and member', config.part)
         return true;
       }
+    }
+
+    // A screen of one module mounted under another's path: the module it
+    // belongs to decides, not a part of the module in the path.
+    const borrowed = BORROWED_PARTS[config.module ?? '']?.[config.part ?? '']
+    if (borrowed) {
+      return (config.modules || []).includes(borrowed)
     }
 
     // config.modules and config.parts come from the profile (get-initial-data):

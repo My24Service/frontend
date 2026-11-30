@@ -156,3 +156,31 @@ describe('my24.getParameterByName', () => {
     expect(my24.getParameterByName('flag', 'http://x/?flag')).toBe('')
   })
 })
+
+// The checklist screens under /customers/checklists belong to the checklist
+// module, which grants no part named "checklists" in the customers module.
+describe('my24.hasAccessToModule, a screen of another module', () => {
+  const customers = {
+    modules: ['customers', 'checklist'],
+    parts: { customers: ['customers', 'equipment'], checklist: ['checklist'] },
+  }
+
+  test('/customers/checklists is allowed with the checklist module', () => {
+    expect(my24.hasAccessToModule(config({ ...customers, module: 'customers', part: 'checklists', lenParts: 2 }))).toBe(true)
+  })
+
+  test('its add and edit forms too', () => {
+    expect(my24.hasAccessToModule(config({ ...customers, module: 'customers', part: 'checklists', lenParts: 4 }))).toBe(true)
+  })
+
+  test('not without the checklist module, even with the customers module', () => {
+    expect(my24.hasAccessToModule(config({
+      modules: ['customers'], parts: { customers: ['customers', 'equipment'] },
+      module: 'customers', part: 'checklists',
+    }))).toBe(false)
+  })
+
+  test('the other customers parts still need their own part', () => {
+    expect(my24.hasAccessToModule(config({ ...customers, module: 'customers', part: 'locations' }))).toBe(false)
+  })
+})

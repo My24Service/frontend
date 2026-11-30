@@ -57,11 +57,13 @@ export interface QuestionRow {
   group_name: string
   answer_type: Api.AnswerTypeEnum
   part_name: string
+  /** Its place in the checklist: the API orders by it, then by id. */
+  sequence: number
 }
 
 /** A new question: the API's own defaults. */
 export function emptyQuestion(): QuestionRow {
-  return {question: '', group_name: '', answer_type: 'text', part_name: ''}
+  return {question: '', group_name: '', answer_type: 'text', part_name: '', sequence: 0}
 }
 
 export function questionFromRecord(record: Api.ChecklistQuestion): QuestionRow {
@@ -71,6 +73,27 @@ export function questionFromRecord(record: Api.ChecklistQuestion): QuestionRow {
     group_name: record.group_name ?? '',
     answer_type: record.answer_type ?? 'text',
     part_name: record.part_name ?? '',
+    sequence: record.sequence ?? 0,
+  }
+}
+
+/**
+ * Gives every staged question the sequence that keeps it where the form shows
+ * it. The API orders by sequence, then by id, so:
+ * - after a move, the questions are numbered 0, 1, 2, ... in their order;
+ * - without one, the stored questions keep their sequence and a new question
+ *   gets the highest one: its id is higher than every stored id, so it lands
+ *   last, where the form added it. A checklist from before the field existed
+ *   (every sequence 0) is then saved as it was.
+ */
+export function assignSequences(rows: QuestionRow[], reordered: boolean): void {
+  if (reordered) {
+    rows.forEach((row, index) => { row.sequence = index })
+    return
+  }
+  const last = Math.max(0, ...rows.filter((row) => row.id != null).map((row) => row.sequence))
+  for (const row of rows) {
+    if (row.id == null) row.sequence = last
   }
 }
 
@@ -84,6 +107,7 @@ export function questionCreateBody(row: QuestionRow, checklist: number): Api.Che
   if (row.group_name !== '') body.group_name = row.group_name
   if (row.answer_type !== 'text') body.answer_type = row.answer_type
   if (row.part_name !== '') body.part_name = row.part_name
+  if (row.sequence !== 0) body.sequence = row.sequence
   return body
 }
 
@@ -100,6 +124,7 @@ export function questionUpdateBody(
   if (row.group_name !== stored?.group_name) body.group_name = row.group_name
   if (row.answer_type !== stored?.answer_type) body.answer_type = row.answer_type
   if (row.part_name !== stored?.part_name) body.part_name = row.part_name
+  if (row.sequence !== stored?.sequence) body.sequence = row.sequence
   return Object.keys(body).length > 0 ? body : null
 }
 

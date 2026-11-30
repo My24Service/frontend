@@ -80,20 +80,43 @@
           </b-col>
         </b-row>
 
-        <div class="checklist-questions section">
+        <div
+          class="checklist-questions section"
+          @dragover="draggingIndex !== null && $event.preventDefault()"
+          @drop.prevent="dropped = true"
+        >
           <h6>{{ $trans('Questions') }}</h6>
           <p v-if="questions.rows.value.length === 0" class="text-muted">
             {{ $trans('This checklist has no questions yet') }}
           </p>
-          <template
+          <div
             v-for="(row, index) of questions.rows.value"
-            :key="row.id ?? `new-${index}`"
+            :key="rowKey(row)"
+            class="checklist-question-item"
+            :class="{dragging: draggingIndex === index}"
+            :draggable="armedIndex === index"
+            @dragstart="startDrag(index, $event)"
+            @dragover.prevent="dragOver(index)"
+            @dragend="endDrag"
           >
             <b-row
               class="checklist-question"
               no-gutters
             >
-              <b-col cols="11" role="group" class="pr-2">
+              <b-col cols="auto">
+                <BButton
+                  class="move-question"
+                  variant="light"
+                  size="sm"
+                  :ref="(el) => setHandle(row, el)"
+                  :title="$trans('Drag or use the arrow keys to move')"
+                  :aria-label="$trans('Drag or use the arrow keys to move')"
+                  @mousedown="armedIndex = index"
+                  @keydown.up.prevent="moveByKey(index, -1)"
+                  @keydown.down.prevent="moveByKey(index, 1)"
+                ><IBiGripVertical /></BButton>
+              </b-col>
+              <b-col role="group" class="pr-2">
                 <BFormInput
                   v-model="row.question"
                   :id="`checklist_question-${index}`"
@@ -105,7 +128,7 @@
                   {{ questionFieldErrors(row).question }}
                 </b-form-invalid-feedback>
               </b-col>
-              <b-col cols="1">
+              <b-col cols="auto">
                 <BButton
                   class="remove-question"
                   variant="light"
@@ -119,6 +142,7 @@
               class="checklist-question-details"
               no-gutters
             >
+              <b-col cols="auto" class="move-question-spacer"></b-col>
               <b-col cols="4" class="pr-2">
                 <BFormInput
                   v-model="row.group_name"
@@ -159,7 +183,7 @@
                 </b-form-invalid-feedback>
               </b-col>
             </b-row>
-          </template>
+          </div>
           <BButton
             class="add-question"
             type="button"
@@ -191,6 +215,7 @@ import { useQueryErrorToast, useResourceForm, useStagedRows } from '@/features/f
 import { WHOLE_COLLECTION_PAGE_SIZE } from '@/features/table'
 import { invalidateChecklistQueries } from './invalidation'
 import {
+  assignSequences,
   checklistFromRecord,
   checklistWrite,
   emptyChecklist,
@@ -261,6 +286,7 @@ const {
   parse: (values, context) => checklistWrite.parse(values, context),
   onSaved: async (result, context) => {
     const checklistId = context.isCreate ? (result as Api.Checklist).id : context.id
+    assignSequences(questions.rows.value, reordered.value)
     await questions.replay(checklistId, {
       create: async (row, parent) => {
         const created = await createQuestion.mutateAsync({body: questionCreateBody(row, parent)})
@@ -321,6 +347,7 @@ watch(
     stored.clear()
     for (const question of own) stored.set(question.id, questionFromRecord(question))
     questions.seed(own.map(questionFromRecord))
+    reordered.value = false
   },
   {immediate: true},
 )
@@ -341,6 +368,88 @@ function addQuestion() {
   questions.rows.value.push(emptyQuestion())
 }
 
+// Moving questions. A row is keyed by its object, not its index or id: a new
+// question has no id, and an index key would hand a moved row's inputs to
+// the row that takes its place.
+const reordered = ref(false)
+const rowKeys = new WeakMap<object, number>()
+let nextRowKey = 0
+
+function rowKey(row: QuestionRow): number {
+  const raw = toRaw(row)
+  let key = rowKeys.get(raw)
+  if (key === undefined) {
+    key = nextRowKey++
+    rowKeys.set(raw, key)
+  }
+  return key
+}
+
+function moveQuestion(from: number, to: number) {
+  const rows = questions.rows.value
+  if (from === to || to < 0 || to >= rows.length) return
+  const [row] = rows.splice(from, 1)
+  rows.splice(to, 0, row)
+  reordered.value = true
+}
+
+// Dragging: only from the handle, so text in the inputs stays selectable. The
+// mousedown on the handle arms its row; the row moves as it passes the others.
+const armedIndex = ref<number | null>(null)
+const draggingIndex = ref<number | null>(null)
+
+// A press on the handle that never became a drag disarms wherever it ends.
+useEventListener(document, 'mouseup', () => { armedIndex.value = null })
+
+// The order before the drag, to put back when it ends without a drop: the
+// user pressed Escape, or let go outside the questions.
+let orderBeforeDrag: QuestionRow[] = []
+let reorderedBeforeDrag = false
+const dropped = ref(false)
+
+function startDrag(index: number, event: DragEvent) {
+  draggingIndex.value = index
+  dropped.value = false
+  orderBeforeDrag = [...questions.rows.value]
+  reorderedBeforeDrag = reordered.value
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    // Firefox starts a drag only with data set.
+    event.dataTransfer.setData('text/plain', String(index))
+  }
+}
+
+function dragOver(index: number) {
+  if (draggingIndex.value === null || draggingIndex.value === index) return
+  moveQuestion(draggingIndex.value, index)
+  draggingIndex.value = index
+}
+
+function endDrag() {
+  if (draggingIndex.value !== null && !dropped.value) {
+    questions.rows.value = orderBeforeDrag
+    reordered.value = reorderedBeforeDrag
+  }
+  orderBeforeDrag = []
+  draggingIndex.value = null
+  armedIndex.value = null
+}
+
+// The keyboard way: the arrow keys on the handle, which keeps its focus.
+const handles = new WeakMap<object, HTMLElement>()
+
+function setHandle(row: QuestionRow, el: unknown) {
+  const element = (el as {$el?: HTMLElement} | null)?.$el ?? (el instanceof HTMLElement ? el : null)
+  if (element) handles.set(toRaw(row), element)
+}
+
+async function moveByKey(index: number, step: number) {
+  const row = questions.rows.value[index]
+  moveQuestion(index, index + step)
+  await nextTick()
+  handles.get(toRaw(row))?.focus()
+}
+
 const answerTypeOptions = computed(() => [
   {value: 'text', text: $trans('Text')},
   {value: 'result', text: $trans('Good / not approved / not applicable')},
@@ -358,6 +467,17 @@ const isLoading = computed(() => baseIsLoading.value || questionsQuery.isLoading
   gap: 0.5rem;
   flex-wrap: nowrap;
   padding-bottom: 4px;
+}
+.checklist-question-item.dragging {
+  opacity: 0.4;
+}
+.move-question {
+  cursor: grab;
+}
+.move-question,
+.move-question-spacer {
+  width: 2rem;
+  flex: 0 0 2rem;
 }
 .checklist-question-details {
   gap: 0.5rem;
